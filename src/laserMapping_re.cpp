@@ -68,8 +68,8 @@ deque<sensor_msgs::Imu::ConstPtr> imu_buffer;
 
 PointCloudXYZI::Ptr featsFromMap(new PointCloudXYZI());
 PointCloudXYZI::Ptr feats_undistort(new PointCloudXYZI());
-PointCloudXYZI::Ptr feats_down_body(new PointCloudXYZI());  //畸变纠正后降采样的单帧点云，lidar系
-PointCloudXYZI::Ptr feats_down_world(new PointCloudXYZI()); //畸变纠正后降采样的单帧点云，W系
+PointCloudXYZI::Ptr feats_down_body(new PointCloudXYZI());  //Single-frame point cloud after distortion correction and downsampling, lidar frame [畸变纠正后降采样的单帧点云，lidar系]
+PointCloudXYZI::Ptr feats_down_world(new PointCloudXYZI()); //Single-frame point cloud after distortion correction and downsampling, world frame [畸变纠正后降采样的单帧点云，W系]
 PointCloudXYZI::Ptr cloud(new PointCloudXYZI());
 
 pcl::VoxelGrid<PointType> downSizeFilterSurf;
@@ -86,7 +86,7 @@ MeasureGroup Measures;
 esekfom::esekf kf;
 
 state_ikfom state_point;
-Eigen::Vector3d pos_lid; //估计的W系下的位置
+Eigen::Vector3d pos_lid; //Estimated position in world frame [估计的W系下的位置]
 
 nav_msgs::Path path;
 nav_msgs::Odometry odomAftMapped;
@@ -207,25 +207,25 @@ bool sync_packages(MeasureGroup &meas)
             lidar_end_time = meas.lidar_beg_time + lidar_mean_scantime;
             ROS_WARN("Too few input point cloud!\n");
         }
-        // （毫秒转换成秒）小于0.5倍的雷达平均扫描时间，那就说明雷达数据量比较小，或者有其他问题被遮挡等，则endtime就改成雷达的起始时间加上雷达的平均扫描时间
+        // (Convert milliseconds to seconds) If less than 0.5 times the average lidar scan time, it means the lidar data volume is small, or there are other problems such as occlusion, then endtime is changed to the lidar start time plus the lidar average scan time [（毫秒转换成秒）小于0.5倍的雷达平均扫描时间，那就说明雷达数据量比较小，或者有其他问题被遮挡等，则endtime就改成雷达的起始时间加上雷达的平均扫描时间]
         else if (meas.lidar->points.back().curvature / double(1000) < 0.5 * lidar_mean_scantime)
         {
             lidar_end_time = meas.lidar_beg_time + lidar_mean_scantime;
-        } // 前面两个if一般不会执行，除非出问题
+        } // The first two ifs are generally not executed unless there is a problem [前面两个if一般不会执行，除非出问题]
         else
-        {   // 没有问题就是用雷达起始时间加上雷达最后一个点的相对时间
+        {   // If there is no problem, use the lidar start time plus the relative time of the last lidar point [没有问题就是用雷达起始时间加上雷达最后一个点的相对时间]
             scan_num++;
             lidar_end_time = meas.lidar_beg_time + meas.lidar->points.back().curvature / double(1000);
-            // 计算一个新的平均扫描时间
+            // Calculate a new average scan time [计算一个新的平均扫描时间]
             lidar_mean_scantime += (meas.lidar->points.back().curvature / double(1000) - lidar_mean_scantime) / scan_num;
         }
-        // 这样meas里面就存了点云，雷达起始时间，雷达终止时间
+        // In this way, meas stores the point cloud, lidar start time, and lidar end time [这样meas里面就存了点云，雷达起始时间，雷达终止时间]
         meas.lidar_end_time = lidar_end_time;
 
         lidar_pushed = true;
     }
 
-    if (last_timestamp_imu < lidar_end_time)  //如果最新的imu时间戳小于雷达的最终时间，证明imu数据没有收集足够，则break
+    if (last_timestamp_imu < lidar_end_time)  //If the latest imu timestamp is less than the lidar end time, it proves that the imu data is not collected enough, then break [如果最新的imu时间戳小于雷达的最终时间，证明imu数据没有收集足够，则break]
     {
         return false;
     }
@@ -233,17 +233,17 @@ bool sync_packages(MeasureGroup &meas)
     /*** push imu data, and pop from imu buffer ***/
     double imu_time = imu_buffer.front()->header.stamp.toSec();
     meas.imu.clear();
-    // 判断imu buffer不能是空的，其次imu时间必须小于雷达endtime
+    // Check that the imu buffer cannot be empty, and secondly, the imu time must be less than the lidar endtime [判断imu buffer不能是空的，其次imu时间必须小于雷达endtime]
     while ((!imu_buffer.empty()) && (imu_time < lidar_end_time))
     {
-        // imutime等于imubuffer的第一个时间
+        // imutime equals the first time of the imubuffer [imutime等于imubuffer的第一个时间]
         imu_time = imu_buffer.front()->header.stamp.toSec();
         if (imu_time > lidar_end_time)
             break;
-        // 把imubuffer加到meas里面，再把原来的imubuffer的第一个值删掉
+        // Add imubuffer to meas, then delete the first value of the original imubuffer [把imubuffer加到meas里面，再把原来的imubuffer的第一个值删掉]
         meas.imu.push_back(imu_buffer.front());
         imu_buffer.pop_front();
-    }  // 一直到imutime大于雷达time时候，跳出，表示本次数据已经打包好了
+    }  // Until imutime is greater than lidar time, jump out, indicating that the data has been packaged [一直到imutime大于雷达time时候，跳出，表示本次数据已经打包好了]
 
     lidar_buffer.pop_front();
     time_buffer.pop_front();
@@ -273,15 +273,15 @@ void pointBodyToWorld(const Matrix<T, 3, 1> &pi, Matrix<T, 3, 1> &po)
     po[2] = p_global(2);
 }
 
-BoxPointType LocalMap_Points;      // ikd-tree地图立方体的2个角点
-bool Localmap_Initialized = false; // 局部地图是否初始化
+BoxPointType LocalMap_Points;      // 2 corner points of the ikd-tree map cube [ikd-tree地图立方体的2个角点]
+bool Localmap_Initialized = false; // Whether the local map is initialized [局部地图是否初始化]
 void lasermap_fov_segment()
 {
-    cub_needrm.clear(); // 清空需要移除的区域
+    cub_needrm.clear(); // Clear the area that needs to be removed [清空需要移除的区域]
     kdtree_delete_counter = 0;
 
-    V3D pos_LiD = pos_lid; // W系下位置
-    //初始化局部地图范围，以pos_LiD为中心,长宽高均为cube_len
+    V3D pos_LiD = pos_lid; // Position in W frame [W系下位置]
+    //Initialize the local map range, centered on pos_LiD, with length, width and height all equal to cube_len [初始化局部地图范围，以pos_LiD为中心,长宽高均为cube_len]
     if (!Localmap_Initialized)
     {
         for (int i = 0; i < 3; i++)
@@ -293,23 +293,23 @@ void lasermap_fov_segment()
         return;
     }
 
-    //各个方向上pos_LiD与局部地图边界的距离
+    //Distance between pos_LiD and local map boundary in each direction [各个方向上pos_LiD与局部地图边界的距离]
     float dist_to_map_edge[3][2];
     bool need_move = false;
     for (int i = 0; i < 3; i++)
     {
         dist_to_map_edge[i][0] = fabs(pos_LiD(i) - LocalMap_Points.vertex_min[i]);
         dist_to_map_edge[i][1] = fabs(pos_LiD(i) - LocalMap_Points.vertex_max[i]);
-        // 与某个方向上的边界距离（1.5*300m）太小，标记需要移除need_move(FAST-LIO2论文Fig.3)
+        // The distance to the boundary in a certain direction (1.5*300m) is too small, mark need_move (FAST-LIO2 paper Fig.3) [与某个方向上的边界距离（1.5*300m）太小，标记需要移除need_move(FAST-LIO2论文Fig.3)]
         if (dist_to_map_edge[i][0] <= MOV_THRESHOLD * DET_RANGE || dist_to_map_edge[i][1] <= MOV_THRESHOLD * DET_RANGE)
             need_move = true;
     }
     if (!need_move)
-        return; //如果不需要，直接返回，不更改局部地图
+        return; //If not needed, return directly without changing the local map [如果不需要，直接返回，不更改局部地图]
 
     BoxPointType New_LocalMap_Points, tmp_boxpoints;
     New_LocalMap_Points = LocalMap_Points;
-    //需要移动的距离
+    //Distance to move [需要移动的距离]
     float mov_dist = max((cube_len - 2.0 * MOV_THRESHOLD * DET_RANGE) * 0.5 * 0.9, double(DET_RANGE * (MOV_THRESHOLD - 1)));
     for (int i = 0; i < 3; i++)
     {
@@ -335,7 +335,7 @@ void lasermap_fov_segment()
     ikdtree.acquire_removed_points(points_history);
 
     if (cub_needrm.size() > 0)
-        kdtree_delete_counter = ikdtree.Delete_Point_Boxes(cub_needrm); //删除指定范围内的点
+        kdtree_delete_counter = ikdtree.Delete_Point_Boxes(cub_needrm); //Delete points within the specified range [删除指定范围内的点]
 }
 
 void RGBpointBodyLidarToIMU(PointType const *const pi, PointType *const po)
@@ -349,10 +349,10 @@ void RGBpointBodyLidarToIMU(PointType const *const pi, PointType *const po)
     po->intensity = pi->intensity;
 }
 
-//根据最新估计位姿  增量添加点云到map
+//Incrementally add point cloud to map based on the latest estimated pose [根据最新估计位姿  增量添加点云到map]
 void init_ikdtree()
 {
-    //加载读取点云数据到cloud中
+    //Load and read point cloud data into cloud [加载读取点云数据到cloud中]
     string all_points_dir(string(string(ROOT_DIR) + "PCD/") + "GlobalMap_ikdtree.pcd");
     if (pcl::io::loadPCDFile<PointType>(all_points_dir, *cloud) == -1)
     {
@@ -510,42 +510,42 @@ int main(int argc, char **argv)
     ros::NodeHandle nh;
 
     nh.param<bool>("publish/path_en", path_en, true);
-    nh.param<bool>("publish/scan_publish_en", scan_pub_en, true);            // 是否发布当前正在扫描的点云的topic
-    nh.param<bool>("publish/dense_publish_en", dense_pub_en, true);          // 是否发布经过运动畸变校正注册到IMU坐标系的点云的topic
-    nh.param<bool>("publish/scan_bodyframe_pub_en", scan_body_pub_en, true); // 是否发布经过运动畸变校正注册到IMU坐标系的点云的topic，需要该变量和上一个变量同时为true才发布
-    nh.param<int>("max_iteration", NUM_MAX_ITERATIONS, 4);                   // 卡尔曼滤波的最大迭代次数
-    nh.param<string>("map_file_path", map_file_path, "");                    // 地图保存路径
-    nh.param<string>("common/lid_topic", lid_topic, "/livox/lidar");         // 雷达点云topic名称
-    nh.param<string>("common/imu_topic", imu_topic, "/livox/imu");           // IMU的topic名称
-    nh.param<bool>("common/time_sync_en", time_sync_en, false);              // 是否需要时间同步，只有当外部未进行时间同步时设为true
+    nh.param<bool>("publish/scan_publish_en", scan_pub_en, true);            // Whether to publish the topic of the currently scanning point cloud [是否发布当前正在扫描的点云的topic]
+    nh.param<bool>("publish/dense_publish_en", dense_pub_en, true);          // Whether to publish the topic of the point cloud registered to the IMU coordinate system after motion distortion correction [是否发布经过运动畸变校正注册到IMU坐标系的点云的topic]
+    nh.param<bool>("publish/scan_bodyframe_pub_en", scan_body_pub_en, true); // Whether to publish the topic of the point cloud registered to the IMU coordinate system after motion distortion correction, this variable and the previous variable need to be true at the same time to publish [是否发布经过运动畸变校正注册到IMU坐标系的点云的topic，需要该变量和上一个变量同时为true才发布]
+    nh.param<int>("max_iteration", NUM_MAX_ITERATIONS, 4);                   // Maximum number of iterations for Kalman filtering [卡尔曼滤波的最大迭代次数]
+    nh.param<string>("map_file_path", map_file_path, "");                    // Map save path [地图保存路径]
+    nh.param<string>("common/lid_topic", lid_topic, "/livox/lidar");         // Lidar point cloud topic name [雷达点云topic名称]
+    nh.param<string>("common/imu_topic", imu_topic, "/livox/imu");           // IMU topic name [IMU的topic名称]
+    nh.param<bool>("common/time_sync_en", time_sync_en, false);              // Whether time synchronization is required, set to true only when external time synchronization is not performed [是否需要时间同步，只有当外部未进行时间同步时设为true]
     nh.param<double>("common/time_offset_lidar_to_imu", time_diff_lidar_to_imu, 0.0);
-    nh.param<double>("filter_size_corner", filter_size_corner_min, 0.5); // VoxelGrid降采样时的体素大小
+    nh.param<double>("filter_size_corner", filter_size_corner_min, 0.5); // Voxel size when VoxelGrid downsampling [VoxelGrid降采样时的体素大小]
     nh.param<double>("filter_size_surf", filter_size_surf_min, 0.5);
     nh.param<double>("filter_size_map", filter_size_map_min, 0.5);
-    nh.param<double>("cube_side_length", cube_len, 200);    // 地图的局部区域的长度（FastLio2论文中有解释）
-    nh.param<float>("mapping/det_range", DET_RANGE, 300.f); // 激光雷达的最大探测范围
+    nh.param<double>("cube_side_length", cube_len, 200);    // Length of the local area of the map (explained in the FastLio2 paper) [地图的局部区域的长度（FastLio2论文中有解释）]
+    nh.param<float>("mapping/det_range", DET_RANGE, 300.f); // Maximum detection range of lidar [激光雷达的最大探测范围]
     nh.param<double>("mapping/fov_degree", fov_deg, 180);
-    nh.param<double>("mapping/gyr_cov", gyr_cov, 0.1);               // IMU陀螺仪的协方差
-    nh.param<double>("mapping/acc_cov", acc_cov, 0.1);               // IMU加速度计的协方差
-    nh.param<double>("mapping/b_gyr_cov", b_gyr_cov, 0.0001);        // IMU陀螺仪偏置的协方差
-    nh.param<double>("mapping/b_acc_cov", b_acc_cov, 0.0001);        // IMU加速度计偏置的协方差
-    nh.param<double>("preprocess/blind", p_pre->blind, 0.01);        // 最小距离阈值，即过滤掉0～blind范围内的点云
-    nh.param<int>("preprocess/lidar_type", p_pre->lidar_type, AVIA); // 激光雷达的类型
-    nh.param<int>("preprocess/scan_line", p_pre->N_SCANS, 16);       // 激光雷达扫描的线数（livox avia为6线）
+    nh.param<double>("mapping/gyr_cov", gyr_cov, 0.1);               // Covariance of IMU gyroscope [IMU陀螺仪的协方差]
+    nh.param<double>("mapping/acc_cov", acc_cov, 0.1);               // Covariance of IMU accelerometer [IMU加速度计的协方差]
+    nh.param<double>("mapping/b_gyr_cov", b_gyr_cov, 0.0001);        // Covariance of IMU gyroscope bias [IMU陀螺仪偏置的协方差]
+    nh.param<double>("mapping/b_acc_cov", b_acc_cov, 0.0001);        // Covariance of IMU accelerometer bias [IMU加速度计偏置的协方差]
+    nh.param<double>("preprocess/blind", p_pre->blind, 0.01);        // Minimum distance threshold, i.e. filter out point clouds in the 0~blind range [最小距离阈值，即过滤掉0～blind范围内的点云]
+    nh.param<int>("preprocess/lidar_type", p_pre->lidar_type, AVIA); // Type of lidar [激光雷达的类型]
+    nh.param<int>("preprocess/scan_line", p_pre->N_SCANS, 16);       // Number of lidar scan lines (livox avia is 6 lines) [激光雷达扫描的线数（livox avia为6线）]
     nh.param<int>("preprocess/timestamp_unit", p_pre->time_unit, US);
     nh.param<int>("preprocess/scan_rate", p_pre->SCAN_RATE, 10);
-    nh.param<int>("point_filter_num", p_pre->point_filter_num, 2);           // 采样间隔，即每隔point_filter_num个点取1个点
-    nh.param<bool>("feature_extract_enable", p_pre->feature_enabled, false); // 是否提取特征点（FAST_LIO2默认不进行特征点提取）
+    nh.param<int>("point_filter_num", p_pre->point_filter_num, 2);           // Sampling interval, i.e. take 1 point every point_filter_num points [采样间隔，即每隔point_filter_num个点取1个点]
+    nh.param<bool>("feature_extract_enable", p_pre->feature_enabled, false); // Whether to extract feature points (FAST_LIO2 does not extract feature points by default) [是否提取特征点（FAST_LIO2默认不进行特征点提取）]
     nh.param<bool>("mapping/extrinsic_est_en", extrinsic_est_en, true);
-    nh.param<bool>("pcd_save/pcd_save_en", pcd_save_en, false); // 是否将点云地图保存到PCD文件
-    nh.param<vector<double>>("mapping/extrinsic_T", extrinT, vector<double>()); // 雷达相对于IMU的外参T（即雷达在IMU坐标系中的坐标）
-    nh.param<vector<double>>("mapping/extrinsic_R", extrinR, vector<double>()); // 雷达相对于IMU的外参R
+    nh.param<bool>("pcd_save/pcd_save_en", pcd_save_en, false); // Whether to save the point cloud map to a PCD file [是否将点云地图保存到PCD文件]
+    nh.param<vector<double>>("mapping/extrinsic_T", extrinT, vector<double>()); // Extrinsic parameter T of lidar relative to IMU (i.e. coordinates of lidar in IMU coordinate system) [雷达相对于IMU的外参T（即雷达在IMU坐标系中的坐标）]
+    nh.param<vector<double>>("mapping/extrinsic_R", extrinR, vector<double>()); // Extrinsic parameter R of lidar relative to IMU [雷达相对于IMU的外参R]
 
-    nh.param<vector<double>>("mapping/init_pos", init_pos, vector<double>()); // 雷达相对于IMU的外参T（即雷达在IMU坐标系中的坐标）
-    nh.param<vector<double>>("mapping/init_rot", init_rot, vector<double>()); // 雷达相对于IMU的外参R
+    nh.param<vector<double>>("mapping/init_pos", init_pos, vector<double>()); // Extrinsic parameter T of lidar relative to IMU (i.e. coordinates of lidar in IMU coordinate system) [雷达相对于IMU的外参T（即雷达在IMU坐标系中的坐标）]
+    nh.param<vector<double>>("mapping/init_rot", init_rot, vector<double>()); // Extrinsic parameter R of lidar relative to IMU [雷达相对于IMU的外参R]
 
     cout << "Lidar_type: " << p_pre->lidar_type << endl;
-    // 初始化path的header（包括时间戳和帧id），path用于保存odemetry的路径
+    // Initialize path header (including timestamp and frame id), path is used to save odometry path [初始化path的header（包括时间戳和帧id），path用于保存odemetry的路径]
     path.header.stamp = ros::Time::now();
     path.header.frame_id = "camera_init";
 
@@ -571,7 +571,7 @@ int main(int argc, char **argv)
     signal(SIGINT, SigHandle);
     ros::Rate rate(5000);
 
-    init_ikdtree(); //读取点云文件 初始化ikdtree
+    init_ikdtree(); //Read point cloud file, initialize ikdtree [读取点云文件 初始化ikdtree]
 
     state_point = kf.get_x();
     state_point.pos = Eigen::Vector3d(init_pos[0], init_pos[1], init_pos[2]);
@@ -586,7 +586,7 @@ int main(int argc, char **argv)
             break;
         ros::spinOnce();
 
-        if (sync_packages(Measures)) //把一次的IMU和LIDAR数据打包到Measures
+        if (sync_packages(Measures)) //Package one IMU and LIDAR data into Measures [把一次的IMU和LIDAR数据打包到Measures]
         {
             double t00 = omp_get_wtime();
 
@@ -613,7 +613,7 @@ int main(int argc, char **argv)
 
             p_imu1->Process(Measures, kf, feats_undistort);
 
-            //如果feats_undistort为空 ROS_WARN
+            //If feats_undistort is empty ROS_WARN [如果feats_undistort为空 ROS_WARN]
             if (feats_undistort->empty() || (feats_undistort == NULL))
             {
                 ROS_WARN("No point, skip this scan!\n");
@@ -625,9 +625,9 @@ int main(int argc, char **argv)
 
             flg_EKF_inited = (Measures.lidar_beg_time - first_lidar_time) < INIT_TIME ? false : true;
 
-            lasermap_fov_segment(); //更新localmap边界，然后降采样当前帧点云
+            lasermap_fov_segment(); //Update localmap boundary, then downsample current frame point cloud [更新localmap边界，然后降采样当前帧点云]
 
-            //点云下采样
+            //Point cloud downsampling [点云下采样]
             downSizeFilterSurf.setInputCloud(feats_undistort);
             downSizeFilterSurf.filter(*feats_down_body);
             feats_down_size = feats_down_body->points.size();
@@ -649,7 +649,7 @@ int main(int argc, char **argv)
             }
 
             /*** iterated state estimation ***/
-            Nearest_Points.resize(feats_down_size); //存储近邻点的vector
+            Nearest_Points.resize(feats_down_size); //Vector storing nearest neighbor points [存储近邻点的vector]
             kf.update_iterated_dyn_share_modified(LASER_POINT_COV, feats_down_body, ikdtree, Nearest_Points, NUM_MAX_ITERATIONS, extrinsic_est_en);
 
             state_point = kf.get_x();
